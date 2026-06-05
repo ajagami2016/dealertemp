@@ -1,0 +1,34 @@
+{
+  "name": "satta-dealer",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "start": "node ./dist/server/entry.mjs",
+    "clean": "rm -rf dist",
+    "lint": "astro check || true"
+  },
+  "dependencies": {
+    "@astrojs/node": "^10.1.2",
+    "@astrojs/vue": "^6.0.1",
+    "@google/genai": "^2.4.0",
+    "@tailwindcss/vite": "^4.1.14",
+    "astro": "^6.4.2",
+    "dotenv": "^17.2.3",
+    "lucide-vue-next": "^1.0.0",
+    "motion": "^12.23.24",
+    "vite": "^6.2.3",
+    "vue": "^3.5.35"
+  },
+  "devDependencies": {
+    "@types/node": "^22.14.0",
+    "autoprefixer": "^10.4.21",
+    "esbuild": "^0.25.0",
+    "tailwindcss": "^4.1.14",
+    "tsx": "^4.21.0",
+    "typescript": "~5.8.2",
+    "vite": "^6.2.3"
+  }
+}

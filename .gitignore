@@ -1,0 +1,63 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.pyo
+*.pyd
+*.env
+.env*
+!.env.example
+venv/
+ENV/
+.venv/
+env/
+.python-version
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+.pyre/
+.pytype/
+
+# Django / SQLite
+*.sqlite3
+*.sqlite3-journal
+*.db
+*.db-journal
+dealer_db.sqlite3
+
+# Logs
+*.log
+logs/
+
+# Media and uploads
+media/
+
+# Node / frontend
+node_modules/
+build/
+dist/
+coverage/
+
+# OS files
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+*.swp
+*~
+
+# IDEs
+.vscode/
+.idea/
+*.code-workspace
+
+# Windows alternate data streams and temp metadata
+*Zone.Identifier
+
+# Temp files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
