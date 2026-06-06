@@ -43,9 +43,9 @@ export interface SaleRecord {
   dsrName?: string;
   sellingPrice: number;
   totalAmount: number;
-  paymentType: 'Cash' | 'Credit';
+  paymentType: "Cash" | "Credit";
   amountPaid: number;
-  collectionStatus: 'Fully Paid' | 'Pending' | 'Partial';
+  collectionStatus: "Fully Paid" | "Pending" | "Partial";
   dueDate?: string;
   date: string;
   payments: CreditPayment[];
@@ -57,7 +57,7 @@ export interface DSR {
   name: string;
   phone: string;
   activeSalesCount: number;
-  role?: 'DSR' | 'Order Collector';
+  role?: "DSR" | "Order Collector";
   parentDsrId?: string;
   parentDsrName?: string;
 }

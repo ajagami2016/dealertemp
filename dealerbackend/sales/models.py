@@ -26,10 +26,12 @@ class SaleRecord(models.Model):
     STATUS_FULLY_PAID = "Fully Paid"
     STATUS_PENDING = "Pending"
     STATUS_PARTIAL = "Partial"
+    STATUS_WRITTEN_OFF = "Written Off"
     STATUS_CHOICES = [
         (STATUS_FULLY_PAID, "Fully Paid"),
         (STATUS_PENDING, "Pending"),
         (STATUS_PARTIAL, "Partial"),
+        (STATUS_WRITTEN_OFF, "Written Off"),
     ]
 
     id = models.CharField(max_length=100, primary_key=True)
@@ -63,7 +65,7 @@ class SaleRecord(models.Model):
     payment_type = models.CharField(max_length=10, choices=PAYMENT_CHOICES)
     amount_paid = models.DecimalField(max_digits=14, decimal_places=2, default=0)
     collection_status = models.CharField(
-        max_length=20, choices=STATUS_CHOICES, default=STATUS_FULLY_PAID
+        max_length=30, choices=STATUS_CHOICES, default=STATUS_FULLY_PAID
     )
     due_date = models.DateField(null=True, blank=True)
     date = models.DateTimeField()

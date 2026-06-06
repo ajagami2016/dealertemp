@@ -16,6 +16,7 @@ from django.db.models.functions import Coalesce
 
 from ninja_extra import api_controller, route
 
+from dealercore.async_db import async_aggregate
 from inventory.models import Product, RestockRecord
 from sales.models import SaleRecord, CreditPayment
 from dsr.models import DSR
@@ -38,22 +39,41 @@ class ReportsController:
         low stock alerts, DSR performance, and product performance."""
 
         # ── Revenue ──
-        totals = await SaleRecord.objects.aaggregate(
+        totals = await async_aggregate(
+            SaleRecord.objects.all(),
             revenue=Coalesce(Sum("total_amount"), Decimal("0")),
         )
 
         # ── Credit metrics ──
-        credit_stats = await SaleRecord.objects.filter(
-            payment_type=SaleRecord.PAYMENT_CREDIT
-        ).aaggregate(
+        # Exclude written-off sales (is_closed_with_due=True) from credit_collected
+        # to avoid inflating collection rates with bad debt.
+        # credit_pending: outstanding balance on non-written-off credit sales
+        # credit_collected: amount actually collected on non-written-off credit sales
+        active_credit_stats = await async_aggregate(
+            SaleRecord.objects.filter(
+                payment_type=SaleRecord.PAYMENT_CREDIT,
+                is_closed_with_due=False,
+            ),
             credit_pending=Coalesce(
                 Sum("total_amount") - Sum("amount_paid"), Decimal("0")
             ),
             credit_collected=Coalesce(Sum("amount_paid"), Decimal("0")),
         )
 
+        # Also compute written-off total for transparency
+        written_off_stats = await async_aggregate(
+            SaleRecord.objects.filter(
+                payment_type=SaleRecord.PAYMENT_CREDIT,
+                is_closed_with_due=True,
+            ),
+            written_off_amount=Coalesce(
+                Sum("total_amount") - Sum("amount_paid"), Decimal("0")
+            ),
+        )
+
         # ── COGS (from restock records) ──
-        cogs_total = await RestockRecord.objects.aaggregate(
+        cogs_total = await async_aggregate(
+            RestockRecord.objects.all(),
             total=Coalesce(Sum("total_cost"), Decimal("0"))
         )
         cogs = cogs_total["total"]
@@ -75,16 +95,14 @@ class ReportsController:
             )
 
         # ── DSR performance ──
+        # Optimized: single annotated queryset instead of N+1 queries
         dsr_performance: List[DsrPerformanceRow] = []
-        async for dsr in DSR.objects.all():
-            sales_agg = await SaleRecord.objects.filter(dsr=dsr).aaggregate(
-                total_sales=Coalesce(Sum("total_amount"), Decimal("0")),
-                collected=Coalesce(Sum("amount_paid"), Decimal("0")),
-                pending=Coalesce(
-                    Sum("total_amount") - Sum("amount_paid"), Decimal("0")
-                ),
-                count=Count("id"),
-            )
+        async for dsr in DSR.objects.annotate(
+            total_sales=Coalesce(Sum("sales__total_amount", default=Decimal("0")), Decimal("0")),
+            collected=Coalesce(Sum("sales__amount_paid", default=Decimal("0")), Decimal("0")),
+            count=Count("sales"),
+        ).order_by("-total_sales"):
+            pending = dsr.total_sales - dsr.collected
             dsr_performance.append(
                 DsrPerformanceRow(
                     id=dsr.id,
@@ -92,10 +110,10 @@ class ReportsController:
                     role=dsr.role,
                     parent_dsr_id=dsr.parent_dsr_id,
                     parent_dsr_name=dsr.parent_dsr_name,
-                    total_sales=sales_agg["total_sales"],
-                    collected=sales_agg["collected"],
-                    pending=sales_agg["pending"],
-                    count=sales_agg["count"],
+                    total_sales=dsr.total_sales,
+                    collected=dsr.collected,
+                    pending=pending,
+                    count=dsr.count,
                 )
             )
 
@@ -123,8 +141,8 @@ class ReportsController:
             revenue=revenue,
             cogs=cogs,
             gross_profit=gross_profit,
-            credit_pending=credit_stats["credit_pending"],
-            credit_collected=credit_stats["credit_collected"],
+            credit_pending=active_credit_stats["credit_pending"],
+            credit_collected=active_credit_stats["credit_collected"],
             low_stock_count=len(low_stock_items),
             low_stock_items=low_stock_items,
             dsr_performance=dsr_performance,
@@ -150,12 +168,13 @@ class ReportsController:
             ]
         ).acount()
 
-        total_pending = await SaleRecord.objects.filter(
-            collection_status__in=[
-                SaleRecord.STATUS_PENDING,
-                SaleRecord.STATUS_PARTIAL,
-            ]
-        ).aaggregate(
+        total_pending = await async_aggregate(
+            SaleRecord.objects.filter(
+                collection_status__in=[
+                    SaleRecord.STATUS_PENDING,
+                    SaleRecord.STATUS_PARTIAL,
+                ]
+            ),
             amount=Coalesce(Sum("total_amount") - Sum("amount_paid"), Decimal("0"))
         )
 

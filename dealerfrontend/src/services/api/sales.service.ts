@@ -2,11 +2,12 @@
  * Sales Service — Sales, Collections, Bulk Dispatch
  *
  * Endpoints mapped:
- * GET    /api/sales               → getAllSales()
- * POST   /api/sales               → createSale(data)
- * POST   /api/sales/bulk          → createBulkSales(data)
- * POST   /api/sales/:id/collect   → collectPayment(id, data)
- * POST   /api/sales/:id/close-with-due → closeSaleWithDue(id)
+ * GET    /api/sales                       → getAllSales()
+ * GET    /api/sales/:id                    → getSale(id)
+ * POST   /api/sales                        → createSale(data)
+ * POST   /api/sales/bulk                   → createBulkSales(data)
+ * POST   /api/sales/:id/collect            → collectPayment(id, data)
+ * POST   /api/sales/:id/close-with-due     → closeSaleWithDue(id)
  */
 
 import apiClient, { ApiResponse } from "../apiClient";
@@ -54,6 +55,11 @@ export class SalesService {
   /** GET /api/sales — Fetch all sales */
   async getAllSales(): Promise<ApiResponse<SaleRecord[]>> {
     return apiClient.get<SaleRecord[]>("/api/sales");
+  }
+
+  /** GET /api/sales/:id — Fetch a single sale */
+  async getSale(id: string): Promise<ApiResponse<SaleRecord>> {
+    return apiClient.get<SaleRecord>(`/api/sales/${id}`);
   }
 
   /** POST /api/sales — Create a single sale */

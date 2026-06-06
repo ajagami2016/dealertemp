@@ -60,7 +60,7 @@ class SaleRecordOut(Schema):
     total_amount: Decimal
     payment_type: Literal["Cash", "Credit"]
     amount_paid: Decimal
-    collection_status: Literal["Fully Paid", "Pending", "Partial"]
+    collection_status: Literal["Fully Paid", "Pending", "Partial", "Written Off"]
     due_date: Optional[date] = None
     date: datetime
     payments: List[CreditPaymentOut] = []
@@ -77,13 +77,13 @@ class CreateSaleIn(Schema):
     product_id: str
     quantity: int
     customer_name: str
-    customer_phone: Optional[str] = None
+    customer_phone: str = ""
     is_vehicle: Optional[bool] = None
     vehicle_number: Optional[str] = None
     dsr_id: Optional[str] = None
     payment_type: Literal["Cash", "Credit"]
     amount_paid: Optional[Decimal] = None
-    due_date: Optional[str] = None  # YYYY-MM-DD string
+    due_date: Optional[date] = None
 
 
 class BulkSaleRowIn(Schema):
@@ -97,7 +97,7 @@ class BulkSaleRowIn(Schema):
     customer_phone: str = ""
     payment_type: Literal["Cash", "Credit"]
     amount_paid: Decimal = Decimal("0")
-    due_date: Optional[str] = None
+    due_date: Optional[date] = None
 
 
 class BulkSaleIn(Schema):

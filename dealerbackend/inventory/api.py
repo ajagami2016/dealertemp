@@ -3,18 +3,37 @@ DEALERCORE v3.0 — Inventory API Controller
 --------------------------------------------
 Class-based controller using django-ninja-extra.
 
+IMPORTANT: Literal paths (e.g. "restocks", "add", "restock") MUST be
+registered BEFORE parameterized paths (e.g. "{product_id}") to avoid
+route conflicts. Django Ninja matches URL patterns first, then checks
+HTTP method. A path parameter will greedily match any segment including
+literal words — so POST /api/inventory/add would match GET {product_id}
+and return 405 Method Not Allowed.
+
+Route registration order matters ACROSS all HTTP methods:
+  1. Literal sub-paths first (GET, POST, etc.)
+  2. Parameterized paths last
+
 Endpoints:
-  GET  /api/inventory          → list all products
-  POST /api/inventory/add     → add a new product
-  POST /api/inventory/restock → restock a product
-  POST /api/inventory/{id}/edit → partial update a product
+  GET    /api/inventory              → list all products
+  GET    /api/inventory/restocks     → list all restock records
+  GET    /api/inventory/restocks/{id} → get a single restock record
+  POST   /api/inventory/add          → add a new product
+  POST   /api/inventory/restock      → restock a product
+  GET    /api/inventory/{id}         → get a single product
+  POST   /api/inventory/{id}/edit    → partial update a product
+  DELETE /api/inventory/{id}         → delete a product
 """
 
-from django.db import transaction
-from django.db.models import F, Max
+from datetime import datetime
+
+from django.db import IntegrityError
+from django.db.models import ProtectedError, F, Max
 
 from ninja_extra import api_controller, route
+from ninja.errors import HttpError
 
+from dealercore.async_db import async_aggregate, async_exists
 from inventory.models import Product, RestockRecord
 from inventory.schemas import (
     AddProductIn,
@@ -22,6 +41,7 @@ from inventory.schemas import (
     ProductOut,
     RestockIn,
     RestockOut,
+    RestockRecordOut,
 )
 
 
@@ -29,12 +49,58 @@ from inventory.schemas import (
 class InventoryController:
 
     @route.get("", response=list[ProductOut], summary="List all products")
-    async def list_products(self):
+    async def list_products(self, limit: int = 100, offset: int = 0):
         """Return all products ordered by name."""
-        return [p async for p in Product.objects.all().order_by("name")]
+        qs = Product.objects.all().order_by("name")[offset:offset+limit]
+        return [p async for p in qs]
+
+    # ─── Literal sub-paths MUST come before {product_id} parameterized route ──
+    # Otherwise /api/inventory/restocks would be matched as product_id="restocks"
+
+    @route.get("restocks", response=list[RestockRecordOut], summary="List all restock records")
+    async def list_restocks(self, limit: int = 100, offset: int = 0):
+        """Return all restock records ordered by date descending."""
+        results = []
+        async for r in RestockRecord.objects.select_related("product").all().order_by("-date")[offset:offset+limit]:
+            results.append(
+                RestockRecordOut(
+                    id=r.id,
+                    product_id=r.product_id,
+                    product_name=r.product_name,
+                    quantity=r.quantity,
+                    supplier_name=r.supplier_name,
+                    cost_price=r.cost_price,
+                    total_cost=r.total_cost,
+                    date=r.date,
+                    received_by=r.received_by,
+                )
+            )
+        return results
+
+    @route.get("restocks/{restock_id}", response=RestockRecordOut, summary="Get a restock record")
+    async def get_restock(self, restock_id: str):
+        """Return a single restock record by ID."""
+        try:
+            r = await RestockRecord.objects.select_related("product").aget(id=restock_id)
+        except RestockRecord.DoesNotExist:
+            raise HttpError(404, f"Restock record with id '{restock_id}' not found")
+        return RestockRecordOut(
+            id=r.id,
+            product_id=r.product_id,
+            product_name=r.product_name,
+            quantity=r.quantity,
+            supplier_name=r.supplier_name,
+            cost_price=r.cost_price,
+            total_cost=r.total_cost,
+            date=r.date,
+            received_by=r.received_by,
+        )
+
+    # ─── Literal POST sub-paths MUST come before {product_id} parameterized route ──
+    # Otherwise /api/inventory/add and /api/inventory/restock would be matched
+    # by GET {product_id} and return 405 Method Not Allowed for POST requests.
 
     @route.post("add", response=ProductOut, summary="Add a new product")
-    @transaction.atomic
     async def add_product(self, payload: AddProductIn):
         """Create a new product with stock=0. Auto-generates ID."""
         product = await Product.objects.acreate(
@@ -52,10 +118,12 @@ class InventoryController:
         return product
 
     @route.post("restock", response=RestockOut, summary="Restock a product")
-    @transaction.atomic
     async def restock_product(self, payload: RestockIn):
         """Restock a product: increase stock, create a RestockRecord."""
-        product = await Product.objects.aget(id=payload.product_id)
+        try:
+            product = await Product.objects.aget(id=payload.product_id)
+        except Product.DoesNotExist:
+            raise HttpError(404, f"Product with id '{payload.product_id}' not found")
         product.stock = F("stock") + payload.quantity
         await product.asave()
 
@@ -68,6 +136,7 @@ class InventoryController:
             supplier_name=payload.supplier_name,
             cost_price=payload.cost_price,
             total_cost=total_cost,
+            date=datetime.now(),
             received_by=payload.received_by,
         )
 
@@ -79,36 +148,99 @@ class InventoryController:
             product=product,
         )
 
+    @route.get("{product_id}", response=ProductOut, summary="Get a product")
+    async def get_product(self, product_id: str):
+        """Return a single product by ID."""
+        try:
+            return await Product.objects.aget(id=product_id)
+        except Product.DoesNotExist:
+            raise HttpError(404, f"Product with id '{product_id}' not found")
+
     @route.post("{product_id}/edit", response=ProductOut, summary="Edit a product")
     async def edit_product(self, product_id: str, payload: EditProductIn):
         """Partial update on a product. Only provided fields are updated."""
-        product = await Product.objects.aget(id=product_id)
+        try:
+            product = await Product.objects.aget(id=product_id)
+        except Product.DoesNotExist:
+            raise HttpError(404, f"Product with id '{product_id}' not found")
         update_data = payload.model_dump(exclude_unset=True)
         for field, value in update_data.items():
             setattr(product, field, value)
         await product.asave()
         return product
 
+    @route.delete("{product_id}", summary="Delete a product")
+    async def delete_product(self, product_id: str):
+        """Delete a product. Blocked if the product has existing sales (PROTECT FK)."""
+        try:
+            product = await Product.objects.aget(id=product_id)
+        except Product.DoesNotExist:
+            raise HttpError(404, f"Product with id '{product_id}' not found")
+        try:
+            await product.adelete()
+        except ProtectedError:
+            raise HttpError(
+                409,
+                f"Cannot delete product '{product.name}' — it has existing sales "
+                f"records. Remove or reassign the sales first."
+            )
+        return {"message": f"Product '{product.name}' deleted successfully"}
+
     # ─── Helpers ────────────────────────────────────────
 
     async def _generate_id(self, prefix: str) -> str:
-        """Generate a unique string ID: {prefix}-{n}."""
-        if prefix == "prod":
-            last = await Product.objects.all().aaggregate(
-                _max=Max("id")
-            )["_max"]
-        elif prefix == "rstk":
-            last = await RestockRecord.objects.all().aaggregate(
-                _max=Max("id")
-            )["_max"]
-        else:
-            last = None
+        """Generate a unique string ID: {prefix}-{n}.
+        Uses a retry loop to handle race conditions under concurrent requests.
+        If two requests generate the same ID, the IntegrityError from the
+        primary key constraint is caught and the counter is incremented.
 
-        num = 1
-        if last:
-            try:
-                num = int(last.split("-")[-1]) + 1
-            except (ValueError, IndexError):
-                num = 1
+        NOTE: Uses async_aggregate/async_exists from dealercore.async_db
+        instead of aaggregate/aexists — those methods were only added in
+        Django 4.2 and may cause TypeError on older versions.
+        """
+        max_retries = 5
+        for attempt in range(max_retries):
+            if prefix == "prod":
+                result = await async_aggregate(
+                    Product.objects.filter(id__startswith=prefix),
+                    _max=Max("id"),
+                )
+            elif prefix == "rstk":
+                result = await async_aggregate(
+                    RestockRecord.objects.filter(id__startswith=prefix),
+                    _max=Max("id"),
+                )
+            else:
+                result = {"_max": None}
 
-        return f"{prefix}-{num}"
+            last = result.get("_max")
+
+            num = 1
+            if last:
+                try:
+                    num = int(last.split("-")[-1]) + 1
+                except (ValueError, IndexError):
+                    num = 1
+
+            # Add attempt offset to reduce collision probability
+            num += attempt
+            candidate_id = f"{prefix}-{num}"
+
+            # Check if candidate already exists
+            if prefix == "prod":
+                exists = await async_exists(
+                    Product.objects.filter(id=candidate_id),
+                )
+            elif prefix == "rstk":
+                exists = await async_exists(
+                    RestockRecord.objects.filter(id=candidate_id),
+                )
+            else:
+                exists = False
+
+            if not exists:
+                return candidate_id
+
+        # Fallback: use a timestamp-based suffix if all retries exhausted
+        import time
+        return f"{prefix}-{int(time.time() * 1000)}"

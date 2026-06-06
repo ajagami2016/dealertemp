@@ -21,22 +21,6 @@ _CAMEL_CONFIG = ConfigDict(
 )
 
 
-# ─── DSR Base Output (manual Schema — FK field is `parent_dsr`
-#     but API contract expects `parent_dsr_id`) ─────────────────
-
-class DSRModelOut(Schema):
-    """Base DSR output — manual Schema due to FK field name mismatch."""
-
-    model_config = _CAMEL_CONFIG
-
-    id: str
-    name: str
-    phone: str
-    role: str = "DSR"
-    parent_dsr_id: Optional[str] = None
-    parent_dsr_name: str = ""
-
-
 # ─── Extended schema with computed field ─────────────────────
 
 class DSROut(Schema):
@@ -63,4 +47,15 @@ class CreateDSRIn(Schema):
     name: str
     phone: str
     role: Optional[str] = "DSR"
+    parent_dsr_id: Optional[str] = None
+
+
+class UpdateDSRIn(Schema):
+    """Partial update on a DSR — all fields optional (PATCH semantics)."""
+
+    model_config = _CAMEL_CONFIG
+
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    role: Optional[str] = None
     parent_dsr_id: Optional[str] = None
